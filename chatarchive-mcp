@@ -1,0 +1,109 @@
+/*
+Project: ChatArchive MCP Server
+Tech: Node.js, Express, OpenAI embeddings, FAISS (local placeholder)
+Structure:
+
+chatarchive-mcp/
+├── package.json
+├── .env.example
+├── index.js
+├── routes/
+│   ├── ingest.js
+│   └── search.js
+└── vectorStore.js
+
+*/
+
+// package.json
+{
+  "name": "chatarchive-mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "dotenv": "^16.0.0",
+    "openai": "^4.0.0",
+    "faiss-node": "^0.1.0"
+  }
+}
+
+// .env.example
+# PORT=3000
+# OPENAI_API_KEY=your_api_key_here
+
+// index.js
+import express from 'express';
+import dotenv from 'dotenv';
+import ingestRouter from './routes/ingest.js';
+import searchRouter from './routes/search.js';
+import { initStore } from './vectorStore.js';
+
+dotenv.config();
+const app = express();
+app.use(express.json());
+
+// initialize vector store
+await initStore();
+
+// routes
+app.use('/ingest', ingestRouter);
+app.use('/search', searchRouter);
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`🚀 ChatArchive MCP running on port ${PORT}`));
+
+// vectorStore.js: Stub for FAISS or Pinecone integration
+import { Client } from 'faiss-node';
+import { Configuration, OpenAIApi } from 'openai';
+
+let client, openai;
+export async function initStore() {
+  client = new Client(); // init FAISS
+  openai = new OpenAIApi(new Configuration({ apiKey: process.env.OPENAI_API_KEY }));
+  // load or create index
+}
+
+export async function addToStore(id, text) {
+  const embedding = await openai.createEmbedding({ model: 'text-embedding-ada-002', input: text });
+  const vector = embedding.data.data[0].embedding;
+  client.add(id, vector);
+}
+
+export async function queryStore(query, topK = 5) {
+  const embedding = await openai.createEmbedding({ model: 'text-embedding-ada-002', input: query });
+  const vector = embedding.data.data[0].embedding;
+  const ids = client.search(vector, topK);
+  return ids;
+}
+
+// routes/ingest.js
+import express from 'express';
+import { addToStore } from '../vectorStore.js';
+
+const router = express.Router();
+// POST /ingest
+// Body: { id: string, text: string }
+router.post('/', async (req, res) => {
+  const { id, text } = req.body;
+  if (!id || !text) return res.status(400).json({ error: 'id and text required' });
+  await addToStore(id, text);
+  res.json({ status: 'ingested', id });
+});
+export default router;
+
+// routes/search.js
+import express from 'express';
+import { queryStore } from '../vectorStore.js';
+
+const router = express.Router();
+// GET /search?q=your query
+router.get('/', async (req, res) => {
+  const { q } = req.query;
+  if (!q) return res.status(400).json({ error: 'query parameter q required' });
+  const results = await queryStore(q);
+  res.json({ query: q, results });
+});
+export default router;
